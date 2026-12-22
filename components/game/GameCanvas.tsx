@@ -1,32 +1,27 @@
 'use client';
 
-import { memo } from 'react';
 import { useGameContext } from '@/contexts/GameContext';
 import { BoardIntro } from '@/components/game/BoardIntro';
 
-export const GameCanvas = memo(function GameCanvas() {
+export function GameCanvas() {
   const { canvasRef, gameState } = useGameContext();
-  const isWaiting = gameState === 'waiting';
+
+  // 로그인 여부와 무관하게 게임판 자리를 유지하고 로그인 안내는 그 안에 표시
+  if (gameState === 'waiting') {
+    return (
+      <div className="flex w-full max-w-[960px] items-center justify-center rounded-2xl border-2 border-dashed border-border/60 bg-secondary/30 aspect-[17/10]">
+        <BoardIntro />
+      </div>
+    );
+  }
 
   return (
-    <div className="w-full flex justify-center">
-      <div className="w-full max-w-[960px]">
-        <div className="relative w-full aspect-[17/10]">
-          {/* 대기 중에도 캔버스를 렌더해 둬야 시작 시점에 바로 초기화된다. */}
-          <canvas
-            ref={canvasRef}
-            aria-label="게임 보드"
-            className={`absolute inset-0 w-full h-full rounded-2xl border-2 border-border/60 bg-card shadow-lg cursor-crosshair touch-none transition-opacity duration-500 ${
-              isWaiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
-            }`}
-          />
-          {isWaiting && (
-            <div className="absolute inset-0 rounded-2xl border-2 border-dashed border-border/60 bg-secondary/30">
-              <BoardIntro />
-            </div>
-          )}
-        </div>
-      </div>
+    <div className="w-full max-w-board overflow-hidden rounded-2xl border-2 border-border/60 bg-card shadow-lg">
+      <canvas
+        ref={canvasRef}
+        aria-label="게임판"
+        className="block aspect-[17/10] w-full cursor-crosshair touch-none"
+      />
     </div>
   );
-});
+}

@@ -6,60 +6,50 @@ import { useGameContext } from '@/contexts/GameContext';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Volume2, VolumeX } from 'lucide-react';
-import { useIsClient } from '@/hooks/useIsClient';
 
 export function AudioControl() {
-  const { gameState } = useGameContext();
-  const { isPlaying, volume, mounted, setVolume, toggle, play, pause } = useAudio('/background-music.mp3', true, false);
-  const isClient = useIsClient();
+  const { gameState, starting } = useGameContext();
+  // 게임판을 받은 뒤에 재생하면 사용자 동작과 이어지지 않아 iOS가 재생을 막을 수 있음
+  const shouldPlay = starting || gameState === 'playing';
+  const { isPlaying, volume, setVolume, toggle, play, pause } = useAudio('/background-music.mp3');
 
-  // 게임 상태에 따라 자동 재생/정지
   useEffect(() => {
-    if (gameState === 'playing') {
+    if (shouldPlay) {
       play();
     } else {
       pause();
     }
-  }, [gameState, play, pause]);
-
-  const handleVolumeChange = (value: number[]) => {
-    setVolume(value[0]);
-  };
-
-  // 클라이언트에서만 실제 볼륨 표시, 서버에서는 기본값 사용
-  // 초기 스크립트가 이미 올바른 스타일을 적용했으므로 깜빡임 없음
-  const displayVolume = isClient && mounted ? volume : 0.1;
+  }, [shouldPlay, play, pause]);
 
   return (
-    <div className="flex items-center gap-2 sm:gap-3" suppressHydrationWarning>
+    <div className="flex items-center sm:gap-3">
       <Button
         variant="ghost"
         size="icon"
         onClick={toggle}
-        className="h-9 w-9 touch-manipulation shrink-0 hover:bg-primary/10 transition-colors"
+        className="touch-manipulation shrink-0 hover:bg-primary/10"
         aria-label={isPlaying ? '음악 끄기' : '음악 켜기'}
       >
         {isPlaying ? (
-          <Volume2 className={`h-4 w-4 text-primary transition-transform ${isPlaying ? 'scale-110' : ''}`} />
+          <Volume2 className="h-4 w-4 text-primary" />
         ) : (
           <VolumeX className="h-4 w-4 text-muted-foreground" />
         )}
       </Button>
       <div className="flex items-center gap-2 min-w-[100px] sm:min-w-[120px]">
         <Slider
-          value={[displayVolume]}
-          onValueChange={handleVolumeChange}
+          value={[volume]}
+          onValueChange={([value]) => setVolume(value)}
           min={0}
           max={1}
           step={0.01}
           className="flex-1"
-          suppressHydrationWarning
+          aria-label="음악 볼륨"
         />
-        <span className="text-xs font-semibold text-foreground min-w-[2.5rem] text-right tabular-nums" suppressHydrationWarning>
-          {Math.round(displayVolume * 100)}%
+        <span className="text-xs font-semibold text-foreground min-w-[2.5rem] text-right tabular-nums">
+          {Math.round(volume * 100)}%
         </span>
       </div>
     </div>
   );
 }
-

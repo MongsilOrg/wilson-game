@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { mutateRecords, RecordStoreError } from '@/lib/api-utils';
+import { dedupeAndSort, getRecords, mutateRecords, RecordStoreError } from '@/lib/api-utils';
 import { requireAdmin } from '@/lib/admin';
 import { logger } from '@/lib/logger';
+import { getRankingView } from '@/lib/ranking-view';
 import { GRID_WIDTH, GRID_HEIGHT } from '@/types/game';
 
 const MAX_SCORE = GRID_WIDTH * GRID_HEIGHT;
@@ -63,10 +64,7 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      message: '기록이 업데이트되었습니다.',
-    });
+    return NextResponse.json({ ranking: await getRankingView(dedupeAndSort(await getRecords(), 10)) });
   } catch (error) {
     return handleError('점수 업데이트', error, '점수 업데이트에 실패했습니다.');
   }
@@ -96,7 +94,8 @@ export async function DELETE(request: Request) {
         if (typeof discordId === 'string') return r.discordId !== discordId;
         return !(r.discordId === undefined && r.nickname === nickname);
       });
-      return { records: next, result: records.length - next.length };
+      const count = records.length - next.length;
+      return { records: count > 0 ? next : records, result: count };
     });
 
     if (removed === 0) {

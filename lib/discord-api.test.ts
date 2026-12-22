@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { getDiscordAvatarUrl, getMemberAvatarUrl, parseAvatarHash } from '@/lib/discord-api';
-import { DiscordGuildMember, DiscordUser } from '@/types/auth';
+import { getMemberProfile, isAcademicVerifiedMember } from '@/lib/discord-api';
+import { DiscordUser } from '@/types/auth';
 
 const USER: DiscordUser = {
   id: '111',
@@ -9,26 +9,33 @@ const USER: DiscordUser = {
   avatar: 'abc123',
   global_name: null,
 };
+const KNOWN = { nickname: '저장된 이름', avatarUrl: 'https://example.com/saved.png' };
 
-describe('parseAvatarHash', () => {
-  it('일반 아바타 URL에서 해시를 꺼낸다', () => {
-    expect(parseAvatarHash('https://cdn.discordapp.com/avatars/111/abc123.png')).toBe('abc123');
-    expect(parseAvatarHash('https://cdn.discordapp.com/avatars/111/a_abc123.gif')).toBe('a_abc123');
+describe('getMemberProfile', () => {
+  it('서버 닉네임과 서버 아바타가 있으면 먼저 쓴다', () => {
+    const profile = getMemberProfile({ user: USER, nick: '서버 이름', avatar: 'a_def456' }, KNOWN);
+    expect(profile.nickname).toBe('서버 이름');
+    expect(profile.avatarUrl).toMatch(/\/guilds\/\d+\/users\/111\/avatars\/a_def456\.gif$/);
   });
 
-  it('서버 아바타 URL에서 해시를 꺼낸다', () => {
-    expect(parseAvatarHash('https://cdn.discordapp.com/guilds/222/users/111/avatars/def456.png')).toBe('def456');
-    expect(parseAvatarHash('https://cdn.discordapp.com/guilds/222/users/111/avatars/a_def456.gif')).toBe('a_def456');
+  it('서버 값이 없으면 계정 이름과 계정 아바타를 쓴다', () => {
+    expect(getMemberProfile({ user: USER }, KNOWN)).toEqual({
+      nickname: 'tester',
+      avatarUrl: 'https://cdn.discordapp.com/avatars/111/abc123.png',
+    });
+    expect(getMemberProfile({ user: { ...USER, global_name: '표시 이름' } }, KNOWN).nickname).toBe('표시 이름');
   });
 
-  it('기본 아바타 URL은 null', () => {
-    expect(parseAvatarHash('https://cdn.discordapp.com/embed/avatars/0.png')).toBeNull();
+  it('응답에 user가 없으면 이미 알고 있는 값을 유지한다', () => {
+    expect(getMemberProfile({ roles: [] }, KNOWN)).toEqual(KNOWN);
+    expect(getMemberProfile({ nick: '서버 이름' }, KNOWN)).toEqual({ ...KNOWN, nickname: '서버 이름' });
   });
+});
 
-  it('URL 생성 함수가 만든 두 형식을 다시 읽는다', () => {
-    expect(parseAvatarHash(getDiscordAvatarUrl(USER.id, USER.avatar))).toBe('abc123');
-
-    const member: DiscordGuildMember = { avatar: 'a_def456', roles: [] };
-    expect(parseAvatarHash(getMemberAvatarUrl(member, USER))).toBe('a_def456');
+describe('isAcademicVerifiedMember', () => {
+  it('인증 역할이 없거나 역할 정보가 없으면 거부한다', () => {
+    expect(isAcademicVerifiedMember(null)).toBe(false);
+    expect(isAcademicVerifiedMember({})).toBe(false);
+    expect(isAcademicVerifiedMember({ roles: ['1'] })).toBe(false);
   });
 });

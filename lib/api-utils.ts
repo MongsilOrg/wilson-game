@@ -193,13 +193,37 @@ export function dedupeAndSort(records: GameRecord[], limit?: number): GameRecord
   return typeof limit === 'number' ? uniqueRecords.slice(0, limit) : uniqueRecords;
 }
 
+// 페이지와 순위 조회는 로그인 없이 부를 수 있고 저장소 읽기 횟수가 플랜 한도에 집계됨
+// 다른 인스턴스가 저장한 기록은 최대 이 시간만큼 늦게 표시됨
+const READ_CACHE_MS = 60_000;
+let readCache: { records: GameRecord[]; expiresAt: number } | null = null;
+let pendingRead: Promise<GameRecord[]> | null = null;
+
+function rememberRecords(records: GameRecord[]) {
+  readCache = { records, expiresAt: Date.now() + READ_CACHE_MS };
+  // 저장보다 먼저 시작한 읽기가 늦게 끝나 새 기록을 옛 값으로 덮는 경우 방지
+  pendingRead = null;
+}
+
 /**
- * 기록 불러오기
+ * 표시용 기록 불러오기. 저장할 때는 원본을 직접 읽는 mutateRecords 사용
  * @throws {RecordStoreError} 저장소를 읽지 못한 경우
  */
 export async function getRecords(): Promise<GameRecord[]> {
-  const { records } = await readSnapshot();
-  return records;
+  if (readCache && readCache.expiresAt > Date.now()) return readCache.records;
+
+  if (pendingRead) return pendingRead;
+
+  const read: Promise<GameRecord[]> = readSnapshot()
+    .then(({ records }) => {
+      if (pendingRead === read) rememberRecords(records);
+      return records;
+    })
+    .finally(() => {
+      if (pendingRead === read) pendingRead = null;
+    });
+  pendingRead = read;
+  return read;
 }
 
 /**
@@ -221,11 +245,13 @@ export async function mutateRecords<T>(
     }
 
     if (records === snapshot.records && !snapshot.legacyUrl) {
+      rememberRecords(records);
       return result;
     }
 
     try {
       await writeSnapshot(records, snapshot);
+      rememberRecords(records);
       return result;
     } catch (error) {
       if (error instanceof BlobPreconditionFailedError && attempt < MAX_WRITE_ATTEMPTS) {

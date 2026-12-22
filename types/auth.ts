@@ -31,14 +31,13 @@ export interface DiscordGuildMember {
 export interface SessionUser extends NonNullable<DefaultSession['user']> {
   id: string;
   discordId: string;
-  isMember: boolean;
   isVerified: boolean;
+  isAdmin: boolean;
 }
 
 declare module 'next-auth' {
   interface User {
     discordId?: string;
-    isMember?: boolean;
     isVerified?: boolean;
   }
 
@@ -50,7 +49,6 @@ declare module 'next-auth' {
 declare module '@auth/core/jwt' {
   interface JWT {
     discordId?: string;
-    isMember?: boolean;
     isVerified?: boolean;
   }
 }

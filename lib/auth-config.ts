@@ -7,7 +7,7 @@ import {
   isAcademicVerifiedMember,
 } from '@/lib/discord-api';
 import { DiscordProfile } from '@/types/auth';
-import { validateEnv } from '@/lib/env';
+import { isAdmin, validateEnv } from '@/lib/env';
 import { logger } from '@/lib/logger';
 
 let env: ReturnType<typeof validateEnv>;
@@ -29,7 +29,7 @@ export const authConfig: NextAuthConfig = {
       clientId: env.DISCORD_CLIENT_ID,
       clientSecret: env.DISCORD_CLIENT_SECRET,
       authorization: {
-        params: { scope: 'identify guilds' },
+        params: { scope: 'identify' },
       },
     }),
   ],
@@ -55,15 +55,13 @@ export const authConfig: NextAuthConfig = {
       // 학적 인증 역할이 없는 경우 로그인 차단
       if (!isAcademicVerifiedMember(member)) return accessDeniedUrl('NOT_VERIFIED');
 
-      // 세션에 멤버십 정보 저장
-      user.isMember = true;
+      // 세션에 계정과 인증 정보 저장
       user.discordId = discordId;
       user.isVerified = true;
 
       return true;
     },
-    async jwt({ token, account, profile, trigger }) {
-
+    async jwt({ token, account, profile }) {
       // 초기 로그인 시 (signIn에서 이미 검증 완료)
       if (account && profile) {
         const discordProfile = profile as unknown as DiscordProfile;
@@ -94,30 +92,7 @@ export const authConfig: NextAuthConfig = {
         token.discordId = discordId;
         token.name = displayName;
         token.picture = avatarUrl;
-        token.isMember = true;
         token.isVerified = true;
-      } else if (token.discordId && trigger === 'update') {
-        // 클라이언트가 update에 인자를 넘긴 POST 요청에서만 멤버십과 학적 인증을 재확인. session 인자는 토큰에 합치지 않음
-        const discordId = token.discordId as string;
-
-        try {
-          const member = await getGuildMember(discordId);
-          token.isMember = Boolean(member);
-          token.isVerified = isAcademicVerifiedMember(member);
-
-          if (member) {
-            token.name = getDisplayName(member, {
-              id: discordId,
-              username: (token.name as string) || discordId,
-              discriminator: '0',
-              avatar: null,
-              global_name: null,
-            });
-          }
-        } catch (error) {
-          // 재확인 실패 시 기존 플래그를 유지한다. 쓰기 경로는 서버에서 다시 검사
-          logger.error('세션 갱신 중 멤버십 확인 실패:', error);
-        }
       }
 
       return token;
@@ -126,8 +101,8 @@ export const authConfig: NextAuthConfig = {
       if (session.user) {
         session.user.id = token.sub ?? '';
         session.user.discordId = token.discordId as string;
-        session.user.isMember = token.isMember as boolean;
         session.user.isVerified = token.isVerified as boolean;
+        session.user.isAdmin = isAdmin(token.discordId);
         session.user.name = token.name as string;
         session.user.image = token.picture as string | null;
       }

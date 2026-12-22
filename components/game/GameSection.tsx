@@ -1,20 +1,29 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
+import { useGameContext } from '@/contexts/GameContext';
 import { GameHeader } from '@/components/game/GameHeader';
 import { GameCanvas } from '@/components/game/GameCanvas';
-import { GameOver } from '@/components/game/GameOver';
 
-interface GameSectionProps {
-  onRankingRefresh?: () => void;
-}
+export function GameSection() {
+  const { gameState } = useGameContext();
+  const sectionRef = useRef<HTMLDivElement>(null);
 
-export function GameSection({ onRankingRefresh }: GameSectionProps) {
-  // 로그인 여부와 무관하게 보드 자리를 유지한다. 로그인 안내는 보드 안에서 처리한다.
+  // 게임판 아래쪽이 화면 밖이면 시작하자마자 스크롤해야 하므로 미리 이동
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (gameState !== 'playing' || !section) return;
+    const { top, bottom } = section.getBoundingClientRect();
+    if (top < 0 || bottom > window.innerHeight) section.scrollIntoView({ block: 'start' });
+  }, [gameState]);
+
   return (
-    <>
-      <GameHeader />
+    <div
+      ref={sectionRef}
+      className="flex scroll-mt-4 flex-col items-center gap-4 short:flex-row-reverse short:items-start short:justify-center short:gap-3"
+    >
+      {gameState !== 'waiting' && <GameHeader />}
       <GameCanvas />
-      <GameOver onRankingRefresh={onRankingRefresh} />
-    </>
+    </div>
   );
 }

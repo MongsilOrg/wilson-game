@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import { dedupeAndSort, getRecords, mutateRecords, normalizeEtag, RecordStoreError } from '@/lib/api-utils';
@@ -132,5 +132,56 @@ describe('mutateRecords', () => {
       return { records, result: null };
     });
     expect(seen.map((r) => r.discordId)).toEqual(['111', '222']);
+  });
+});
+
+describe('getRecords 캐시', () => {
+  let original: string | null = null;
+  let store: typeof import('@/lib/api-utils');
+
+  beforeEach(async () => {
+    original = fs.existsSync(DATA_FILE) ? readStore() : null;
+    writeStore(JSON.stringify(SEED));
+    vi.resetModules();
+    store = await import('@/lib/api-utils');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (original === null) {
+      fs.rmSync(DATA_FILE, { force: true });
+    } else {
+      writeStore(original);
+    }
+  });
+
+  it('60초 동안은 저장소를 다시 읽지 않는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    expect(await store.getRecords()).toHaveLength(2);
+    writeStore('[]');
+    expect(await store.getRecords()).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(await store.getRecords()).toHaveLength(0);
+  });
+
+  it('저장한 기록은 바로 보이고, 저장할 때는 원본을 읽는다', async () => {
+    await store.getRecords();
+    writeStore(JSON.stringify([SEED[0]]));
+    await store.mutateRecords((records) => ({ records: [...records, { ...SEED[1], score: 95 }], result: null }));
+    expect((await store.getRecords()).map((r) => r.score)).toEqual([100, 95]);
+  });
+
+  it('저장보다 먼저 시작한 읽기가 늦게 끝나도 저장한 기록이 남는다', async () => {
+    const early = store.getRecords();
+    await store.mutateRecords(() => ({ records: [SEED[0]], result: null }));
+    await early;
+    expect(await store.getRecords()).toHaveLength(1);
+  });
+
+  it('읽기에 실패하면 다음 조회에서 다시 읽는다', async () => {
+    writeStore('[{');
+    await expect(store.getRecords()).rejects.toBeInstanceOf(store.RecordStoreError);
+    writeStore(JSON.stringify(SEED));
+    expect(await store.getRecords()).toHaveLength(2);
   });
 });

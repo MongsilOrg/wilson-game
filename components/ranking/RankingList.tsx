@@ -1,10 +1,12 @@
 'use client';
 
-import { memo, useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { GameRecord } from '@/types/game';
 import { logger } from '@/lib/logger';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, readError } from '@/lib/api-client';
+import { formatRecordDate } from '@/lib/utils';
 import { useSession } from '@/hooks/useSession';
+import { useGameContext } from '@/contexts/GameContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -24,7 +26,34 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
-const ADMIN_DISCORD_ID = '602522819594551306';
+/** 프로필 그림. 주소가 없거나 받지 못하면 이름 첫 글자 */
+function Avatar({ url, nickname }: { url?: string; nickname: string }) {
+  const [failedUrl, setFailedUrl] = useState<string>();
+
+  if (!url || url === failedUrl) {
+    return (
+      <div
+        aria-hidden="true"
+        className="w-8 h-8 rounded-full bg-muted flex-shrink-0 flex items-center justify-center text-xs font-semibold text-muted-foreground"
+      >
+        {nickname.charAt(0).toUpperCase()}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      // 하이드레이션 전에 난 오류는 onError로 오지 않아 연결될 때 한 번 더 확인
+      ref={(img) => {
+        if (img?.complete && img.naturalWidth === 0) setFailedUrl(url);
+      }}
+      src={url}
+      alt=""
+      className="w-8 h-8 rounded-full flex-shrink-0"
+      onError={() => setFailedUrl(url)}
+    />
+  );
+}
 
 // 금 / 은 / 동. 1위와 3위가 같은 색이면 등수 구분이 사라진다.
 const MEDALS = {
@@ -33,138 +62,107 @@ const MEDALS = {
   3: { color: 'text-orange-700 dark:text-orange-400', bg: 'bg-orange-700/10', border: 'border-orange-700/60' },
 } as const;
 
-interface RankingListProps {
-  refreshTrigger?: number;
-  initialRecords?: GameRecord[];
-}
+export function RankingList({ initialRecords }: { initialRecords: GameRecord[] }) {
+  const { ranking, setRanking } = useGameContext();
+  const { user } = useSession();
+  const isAdmin = user?.isAdmin ?? false;
+  const records = ranking ?? initialRecords;
 
-export const RankingList = memo(function RankingList({ 
-  refreshTrigger = 0,
-  initialRecords = []
-}: RankingListProps) {
-  const [records, setRecords] = useState<GameRecord[]>(initialRecords);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [editingRecord, setEditingRecord] = useState<GameRecord | null>(null);
   const [editScore, setEditScore] = useState<string>('');
   const [editNickname, setEditNickname] = useState<string>('');
+  const [editError, setEditError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
-  const { user } = useSession();
-  
-  // 관리자 확인
-  const isAdmin = user?.discordId === ADMIN_DISCORD_ID;
 
   const fetchRanking = useCallback(async () => {
+    setLoading(true);
+    setError(false);
     try {
-      setLoading(true);
-      setError(false);
       const response = await apiClient.get('/api/ranking');
-      if (response.ok) {
-        const data = await response.json();
-        setRecords(data);
-      } else {
-        logger.warn('랭킹 조회 실패:', response.status, response.statusText);
-        setError(true);
-        setRecords(initialRecords);
-      }
+      if (!response.ok) throw new Error(`${response.status}`);
+      setRanking(await response.json());
     } catch (error) {
-      logger.error('Failed to fetch ranking:', error);
+      logger.error('랭킹 조회 실패:', error);
       setError(true);
-      setRecords(initialRecords);
     } finally {
       setLoading(false);
     }
-  }, [initialRecords]);
+  }, [setRanking]);
 
-  // 관리자 전용 랭킹 새로고침 (닉네임/아바타 업데이트)
-  const handleAdminRefresh = useCallback(async () => {
-    if (!isAdmin) return;
-    
+  // 서버가 첫 화면에서 순위를 읽지 못하면 빈 목록이 전달됨
+  useEffect(() => {
+    if (initialRecords.length === 0) fetchRanking();
+  }, [initialRecords.length, fetchRanking]);
+
+  // 저장된 닉네임과 아바타를 Discord의 현재 값으로 교체
+  const handleAdminRefresh = async () => {
+    setRefreshing(true);
+    setRefreshNotice(null);
     try {
-      setRefreshing(true);
-      const response = await apiClient.post('/api/ranking/refresh');
-      
-      if (response.ok) {
-        const data = await response.json();
-        logger.info('랭킹 새로고침 완료:', data.message);
-        // 랭킹 다시 가져오기
-        await fetchRanking();
-      } else {
-        const errorData = await response.json().catch(() => ({ error: '알 수 없는 오류' }));
-        logger.error('랭킹 새로고침 실패:', errorData.error);
-        alert(`랭킹 새로고침 실패: ${errorData.error}`);
+      const response = await apiClient.post('/api/ranking/refresh', undefined, { timeout: 60_000, retries: 0 });
+      if (!response.ok) {
+        setRefreshNotice(await readError(response, '랭킹을 새로고침하지 못했습니다.'));
+        return;
       }
+      const { failed, ranking } = await response.json();
+      setRanking(ranking);
+      if (failed > 0) setRefreshNotice(`${failed}명은 Discord에서 정보를 가져오지 못했습니다.`);
     } catch (error) {
       logger.error('랭킹 새로고침 오류:', error);
-      alert('랭킹 새로고침 중 오류가 발생했습니다.');
+      setRefreshNotice('서버에 연결하지 못했습니다.');
     } finally {
       setRefreshing(false);
     }
-  }, [isAdmin, fetchRanking]);
+  };
 
-  // 행 클릭 핸들러 (관리자만)
-  const handleRowClick = useCallback((record: GameRecord) => {
+  const handleRowClick = (record: GameRecord) => {
     if (!isAdmin || !record.discordId) return;
     setEditingRecord(record);
     setEditScore(record.score.toString());
     setEditNickname(record.nickname);
-  }, [isAdmin]);
+    setEditError(null);
+  };
 
-  // 변경 다이얼로그 닫기
-  const handleCloseEditDialog = useCallback(() => {
-    setEditingRecord(null);
-    setEditScore('');
-    setEditNickname('');
-  }, []);
+  const handleCloseEditDialog = useCallback(() => setEditingRecord(null), []);
 
-  // 기록 업데이트 (닉네임, 점수)
-  const handleUpdateRecord = useCallback(async () => {
-    if (!editingRecord || !editingRecord.discordId) return;
-    
-    const newScore = Number.parseInt(editScore, 10);
-    if (Number.isNaN(newScore) || newScore < 0) {
-      alert('유효하지 않은 점수입니다.');
-      return;
-    }
+  const handleUpdateRecord = async () => {
+    if (!editingRecord?.discordId) return;
 
+    const score = Number(editScore);
     if (!editNickname.trim()) {
-      alert('닉네임을 입력해주세요.');
+      setEditError('닉네임을 입력해주세요.');
+      return;
+    }
+    if (editScore.trim() === '' || !Number.isInteger(score) || score < 0) {
+      setEditError('점수는 0 이상의 정수로 입력해주세요.');
       return;
     }
 
+    setUpdating(true);
+    setEditError(null);
     try {
-      setUpdating(true);
       const response = await apiClient.post('/api/ranking/update-score', {
         discordId: editingRecord.discordId,
-        score: newScore,
+        score,
         nickname: editNickname.trim(),
       });
-
-      if (response.ok) {
-        logger.info('기록 업데이트 완료');
-        handleCloseEditDialog();
-        // 랭킹 다시 가져오기
-        await fetchRanking();
-      } else {
-        const errorData = await response.json().catch(() => ({ error: '알 수 없는 오류' }));
-        logger.error('기록 업데이트 실패:', errorData.error);
-        alert(`기록 업데이트 실패: ${errorData.error}`);
+      if (!response.ok) {
+        setEditError(await readError(response, '기록을 수정하지 못했습니다.'));
+        return;
       }
+      setRanking((await response.json()).ranking);
+      setEditingRecord(null);
     } catch (error) {
       logger.error('기록 업데이트 오류:', error);
-      alert('기록 업데이트 중 오류가 발생했습니다.');
+      setEditError('서버에 연결하지 못했습니다.');
     } finally {
       setUpdating(false);
     }
-  }, [editingRecord, editScore, editNickname, handleCloseEditDialog, fetchRanking]);
-
-  useEffect(() => {
-    // refreshTrigger가 변경되거나 초기 데이터가 없을 때만 fetch
-    if (refreshTrigger > 0 || initialRecords.length === 0) {
-      fetchRanking();
-    }
-  }, [refreshTrigger, initialRecords.length, fetchRanking]);
+  };
 
   if (loading) {
     return (
@@ -239,12 +237,6 @@ export const RankingList = memo(function RankingList({
     return `${month}월 ${day}일 ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
   };
 
-  const formatFullDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -258,15 +250,21 @@ export const RankingList = memo(function RankingList({
               size="sm"
               className="h-8 w-8 p-0"
               title={refreshing ? '새로고침 중' : '새로고침'}
+              aria-label="닉네임과 아바타 새로고침"
             >
               <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
             </Button>
           )}
           <span className="text-xs font-medium text-muted-foreground bg-secondary/70 px-3 py-1 rounded-full">
-            상위 {Math.min(records.length, 10)}명
+            상위 {records.length}명
           </span>
         </div>
       </div>
+      {refreshNotice && (
+        <p role="alert" className="text-sm text-destructive">
+          {refreshNotice}
+        </p>
+      )}
       <div className="rounded-xl border border-border/60 bg-card p-2 overflow-hidden">
         <div className="overflow-x-auto">
           <Table>
@@ -319,22 +317,7 @@ export const RankingList = memo(function RankingList({
                     </TableCell>
                     <TableCell className="font-medium w-full max-w-0 sm:w-auto sm:max-w-none text-foreground">
                       <div className="flex items-center gap-2 min-w-0">
-                        {record.avatarUrl ? (
-                          <img
-                            src={record.avatarUrl}
-                            alt={record.nickname}
-                            className="w-8 h-8 rounded-full flex-shrink-0"
-                            onError={(e) => {
-                              // 이미지 로드 실패 시 이미지를 숨김
-                              const target = e.target as HTMLImageElement;
-                              target.style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-muted flex-shrink-0 flex items-center justify-center text-xs font-semibold text-muted-foreground">
-                            {record.nickname.charAt(0).toUpperCase()}
-                          </div>
-                        )}
+                        <Avatar url={record.avatarUrl} nickname={record.nickname} />
                         <span className="truncate">{record.nickname}</span>
                       </div>
                     </TableCell>
@@ -342,7 +325,7 @@ export const RankingList = memo(function RankingList({
                       {record.score.toLocaleString()}
                     </TableCell>
                     <TableCell className="text-right text-muted-foreground text-xs hidden sm:table-cell">
-                      <time dateTime={record.date} title={formatFullDate(record.date)}>
+                      <time dateTime={record.date} title={formatRecordDate(record.date)}>
                         {formatDate(record.date)}
                       </time>
                     </TableCell>
@@ -355,8 +338,8 @@ export const RankingList = memo(function RankingList({
       </div>
 
       {/* 기록 변경 다이얼로그 (관리자 전용) */}
-      {isAdmin && editingRecord && (
-        <Dialog open={!!editingRecord} onOpenChange={handleCloseEditDialog}>
+      {editingRecord && (
+        <Dialog open onOpenChange={handleCloseEditDialog}>
           <DialogContent className="sm:max-w-lg p-6 space-y-6">
             <DialogHeader className="space-y-2">
               <DialogTitle className="text-xl font-bold">기록 수정</DialogTitle>
@@ -400,7 +383,7 @@ export const RankingList = memo(function RankingList({
                   disabled={updating}
                   className="w-full"
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !updating && editNickname.trim() && editScore) {
+                    if (e.key === 'Enter' && !updating) {
                       handleUpdateRecord();
                     }
                   }}
@@ -411,7 +394,12 @@ export const RankingList = memo(function RankingList({
               </div>
             </div>
 
-            {/* 버튼 영역 */}
+            {editError && (
+              <p role="alert" className="text-sm text-destructive">
+                {editError}
+              </p>
+            )}
+
             <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-border/60">
               <Button
                 variant="outline"
@@ -423,7 +411,7 @@ export const RankingList = memo(function RankingList({
               </Button>
               <Button
                 onClick={handleUpdateRecord}
-                disabled={updating || !editNickname.trim() || !editScore}
+                disabled={updating}
                 className="flex-1 min-h-[44px]"
               >
                 {updating ? '변경 중' : '변경하기'}
@@ -434,5 +422,4 @@ export const RankingList = memo(function RankingList({
       )}
     </div>
   );
-});
-
+}

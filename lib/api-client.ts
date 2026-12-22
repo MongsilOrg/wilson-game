@@ -11,11 +11,6 @@ interface FetchOptions extends RequestInit {
   retries?: number;
 }
 
-interface FetchError extends Error {
-  status?: number;
-  statusText?: string;
-}
-
 /**
  * 타임아웃이 있는 fetch 래퍼
  */
@@ -109,30 +104,10 @@ export const apiClient = {
       body: data ? JSON.stringify(data) : undefined,
     }, options.retries);
   },
-
-  /**
-   * PUT 요청
-   */
-  async put(url: string, data?: unknown, options: FetchOptions = {}): Promise<Response> {
-    return fetchWithRetry(url, {
-      ...options,
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
-      body: data ? JSON.stringify(data) : undefined,
-    }, options.retries);
-  },
-
-  /**
-   * DELETE 요청
-   */
-  async delete(url: string, options: FetchOptions = {}): Promise<Response> {
-    return fetchWithRetry(url, {
-      ...options,
-      method: 'DELETE',
-    }, options.retries);
-  },
 };
 
+/** 실패한 응답에서 화면에 표시할 문구 추출 */
+export async function readError(response: Response, fallback: string): Promise<string> {
+  const body = await response.json().catch(() => null);
+  return typeof body?.error === 'string' ? body.error : fallback;
+}

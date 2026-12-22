@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useGameContext } from '@/contexts/GameContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,86 +8,58 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Trophy, RotateCcw, LogOut } from 'lucide-react';
 import { useSession } from '@/hooks/useSession';
 import { signOut } from 'next-auth/react';
-import { GameRecord } from '@/types/game';
+import { BestRecord } from '@/types/game';
 import { apiClient } from '@/lib/api-client';
 import { logger } from '@/lib/logger';
+import { formatRecordDate } from '@/lib/utils';
+import { SaveStatus } from '@/components/game/SaveStatus';
 
-interface GameIntroProps {
-  refreshTrigger?: number;
-}
-
-export const GameIntro = memo(function GameIntro({ refreshTrigger = 0 }: GameIntroProps) {
-  const { gameState, startGame, restartGame } = useGameContext();
+export function GameIntro() {
+  const { gameState, startGame, starting, startError, saveState, best } = useGameContext();
   const { user, isAuthenticated, isLoading, isVerified } = useSession();
-  const [bestRecord, setBestRecord] = useState<GameRecord | null>(null);
-  const [bestRecordError, setBestRecordError] = useState(false);
+  const [loadedBest, setLoadedBest] = useState<BestRecord | null>(null);
+  const [bestError, setBestError] = useState(false);
   const [confirmRestart, setConfirmRestart] = useState(false);
 
-  const fetchBestRecord = useCallback(async (discordId: string) => {
-    try {
-      setBestRecordError(false);
-      const response = await apiClient.get(`/api/best/${encodeURIComponent(discordId)}`);
-      if (response.ok) {
-        const data = await response.json();
-        setBestRecord(data);
-      } else {
-        setBestRecord(null);
-        if (response.status >= 500) {
-          setBestRecordError(true);
-          logger.warn('최고기록 조회 실패:', response.status, response.statusText);
-        }
-      }
-    } catch (error) {
-      setBestRecord(null);
-      setBestRecordError(true);
-      logger.error('최고기록 조회 오류:', error);
-    }
-  }, []);
+  const bestRecord = best ?? loadedBest;
+  const discordId = user?.discordId;
 
   useEffect(() => {
-    if (user?.discordId) {
-      fetchBestRecord(user.discordId);
-    }
-  }, [user?.discordId, refreshTrigger, fetchBestRecord]);
+    if (!discordId) return;
+    let ignore = false;
 
-  const handleStart = useCallback(() => {
-    if (!user?.name) {
-      return;
-    }
+    (async () => {
+      try {
+        const response = await apiClient.get('/api/best');
+        if (!response.ok) throw new Error(`${response.status}`);
+        const data = (await response.json()) as BestRecord | null;
+        if (!ignore) setLoadedBest(data);
+      } catch (error) {
+        logger.error('최고기록 조회 오류:', error);
+        if (!ignore) setBestError(true);
+      }
+    })();
 
-    // 게임 종료 상태면 바로 새 게임 시작
-    if (gameState === 'gameOver') {
-      restartGame();
-      return;
-    }
+    return () => {
+      ignore = true;
+    };
+  }, [discordId]);
 
-    // 게임 중이면 확인 창
-    if (gameState !== 'waiting') {
+  // 확인하는 사이에 시간이 끝나면 확인 창을 닫음
+  if (confirmRestart && gameState !== 'playing') setConfirmRestart(false);
+
+  const handleRestart = () => {
+    if (gameState === 'playing') {
       setConfirmRestart(true);
-      return;
+    } else {
+      startGame();
     }
+  };
 
-    startGame(user.name);
-  }, [user?.name, startGame, restartGame, gameState]);
-
-  const handleConfirmRestart = useCallback(() => {
+  const handleConfirmRestart = () => {
     setConfirmRestart(false);
-    restartGame();
-  }, [restartGame]);
-
-  const handleLogout = useCallback(async () => {
-    await signOut({ callbackUrl: '/' });
-  }, []);
-
-  const formatDate = useMemo(() => (dateString: string) => {
-    const date = new Date(dateString);
-    const year = date.getUTCFullYear();
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    const hours = String(date.getUTCHours()).padStart(2, '0');
-    const minutes = String(date.getUTCMinutes()).padStart(2, '0');
-    return `${year}-${month}-${day} ${hours}:${minutes}`;
-  }, []);
+    startGame();
+  };
 
   return (
     <div className="animate-fade-in space-y-4">
@@ -123,9 +95,10 @@ export const GameIntro = memo(function GameIntro({ refreshTrigger = 0 }: GameInt
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={handleLogout}
+                onClick={() => signOut({ callbackUrl: '/' })}
                 className="text-muted-foreground hover:text-foreground shrink-0"
                 title="로그아웃"
+                aria-label="로그아웃"
               >
                 <LogOut className="h-4 w-4" />
               </Button>
@@ -134,8 +107,9 @@ export const GameIntro = memo(function GameIntro({ refreshTrigger = 0 }: GameInt
 
           {gameState !== 'waiting' && (
             <Button
-              onClick={handleStart}
-              className="w-full min-h-[44px] px-5 font-semibold"
+              onClick={handleRestart}
+              disabled={starting || saveState.status === 'saving'}
+              className="w-full min-h-[44px] px-5"
               variant={gameState === 'gameOver' ? 'default' : 'secondary'}
               size="lg"
             >
@@ -157,12 +131,13 @@ export const GameIntro = memo(function GameIntro({ refreshTrigger = 0 }: GameInt
             </div>
           )}
 
-          {gameState === 'gameOver' && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
-              <div className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-              게임 종료
-            </div>
+          {startError && (
+            <p role="alert" className="text-sm text-destructive">
+              {startError}
+            </p>
           )}
+
+          {gameState === 'gameOver' && <SaveStatus />}
 
           {bestRecord && (
             <Card className="border border-border/70 bg-card shadow-none">
@@ -179,12 +154,12 @@ export const GameIntro = memo(function GameIntro({ refreshTrigger = 0 }: GameInt
                 </div>
                 <div className="flex items-center justify-between pt-2 border-t border-border/60">
                   <span className="text-xs text-muted-foreground">기록 시간</span>
-                  <span className="text-sm font-medium text-foreground">{formatDate(bestRecord.date)}</span>
+                  <span className="text-sm font-medium text-foreground">{formatRecordDate(bestRecord.date)}</span>
                 </div>
               </CardContent>
             </Card>
           )}
-          {bestRecordError && (
+          {bestError && !bestRecord && (
             <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive flex items-center gap-2">
               <div className="h-1.5 w-1.5 rounded-full bg-destructive" />
               최고 기록을 불러오는 데 실패했습니다
@@ -230,4 +205,4 @@ export const GameIntro = memo(function GameIntro({ refreshTrigger = 0 }: GameInt
       </Dialog>
     </div>
   );
-});
+}

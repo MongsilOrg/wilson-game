@@ -4,6 +4,7 @@
  */
 export interface BoardPalette {
   surface: string;
+  text: string;
   gridLine: string;
   selectionFill: string;
   selectionStroke: string;
@@ -26,6 +27,7 @@ export function readBoardPalette(): BoardPalette {
 
   return {
     surface: toColor(token('--card')),
+    text: toColor(token('--card-foreground')),
     gridLine: toColor(token('--border'), isDark ? 0.55 : 0.8),
     // 선택 영역은 두 테마 모두에서 판과 구분되어 보여야 해서 강조색을 그대로 쓴다.
     selectionFill: toColor(token('--primary'), isDark ? 0.28 : 0.16),

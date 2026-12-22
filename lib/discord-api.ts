@@ -1,10 +1,10 @@
 import { DiscordUser, DiscordGuildMember } from '@/types/auth';
 import { logger } from '@/lib/logger';
-import { getEnv } from '@/lib/env';
 
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
-const GUILD_ID = getEnv('DISCORD_GUILD_ID') || '1129730102633189376';
-const BOT_TOKEN = getEnv('DISCORD_BOT_TOKEN');
+const GUILD_ID = process.env.DISCORD_GUILD_ID || '1129730102633189376';
+const BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
+const REQUEST_TIMEOUT_MS = 5_000;
 
 // 학적 인증으로 인정하는 역할. 서버에서 역할을 새로 만들면 env 값으로 바꾼다.
 const VERIFIED_ROLE_IDS = (
@@ -35,7 +35,7 @@ export class DiscordUnavailableError extends Error {
  * @returns 404면 null, 성공이면 JSON
  * @throws {DiscordUnavailableError} 그 외 실패
  */
-async function discordApiRequest(endpoint: string, options: RequestInit = {}) {
+async function discordApiRequest(endpoint: string) {
   if (!BOT_TOKEN) {
     throw new DiscordUnavailableError('DISCORD_BOT_TOKEN이 설정되지 않았습니다.');
   }
@@ -43,12 +43,8 @@ async function discordApiRequest(endpoint: string, options: RequestInit = {}) {
   let response: Response;
   try {
     response = await fetch(`${DISCORD_API_BASE}${endpoint}`, {
-      ...options,
-      headers: {
-        'Authorization': `Bot ${BOT_TOKEN}`,
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
+      headers: { Authorization: `Bot ${BOT_TOKEN}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
     logger.error('Discord API 요청 실패:', error);
@@ -66,33 +62,6 @@ async function discordApiRequest(endpoint: string, options: RequestInit = {}) {
   }
 
   return response.json();
-}
-
-/**
- * 사용자 정보 가져오기
- */
-export async function getDiscordUser(accessToken: string): Promise<DiscordUser> {
-  const response = await fetch(`${DISCORD_API_BASE}/users/@me`, {
-    headers: {
-      'Authorization': `Bearer ${accessToken}`,
-    },
-  });
-
-  if (!response.ok) {
-    const errorMessage = `Discord 사용자 정보를 가져올 수 없습니다. (${response.status})`;
-    logger.error(errorMessage);
-    throw new Error(errorMessage);
-  }
-
-  return response.json();
-}
-
-/**
- * 서버 멤버십 확인 (봇 토큰 사용)
- */
-export async function checkGuildMembership(userId: string): Promise<boolean> {
-  const member = await getGuildMember(userId);
-  return member !== null;
 }
 
 /**
@@ -143,11 +112,16 @@ export function getMemberAvatarUrl(member: DiscordGuildMember | null, user: Disc
 }
 
 /**
- * 아바타 URL에서 해시 추출. 일반 아바타와 서버 아바타 형식만 인정하고 기본 아바타는 null
+ * 저장하거나 표시할 이름과 아바타. 멤버 응답에 user가 없으면 이미 알고 있는 값 사용
  */
-export function parseAvatarHash(url: string): string | null {
-  const match = url.match(/\/(?:avatars\/[^/]+|guilds\/[^/]+\/users\/[^/]+\/avatars)\/([^/.]+)\./);
-  return match ? match[1] : null;
+export function getMemberProfile(
+  member: DiscordGuildMember,
+  known: { nickname: string; avatarUrl?: string }
+): { nickname: string; avatarUrl?: string } {
+  if (!member.user) {
+    return { nickname: member.nick || known.nickname, avatarUrl: known.avatarUrl };
+  }
+  return { nickname: getDisplayName(member, member.user), avatarUrl: getMemberAvatarUrl(member, member.user) };
 }
 
 /**
@@ -159,16 +133,3 @@ export function isAcademicVerifiedMember(member: DiscordGuildMember | null): boo
   }
   return member.roles.some((roleId) => VERIFIED_ROLE_IDS.includes(roleId));
 }
-
-/**
- * 학적 인증 확인 (특정 역할 보유 여부 확인)
- */
-export async function checkAcademicVerification(userId: string): Promise<boolean> {
-  if (!BOT_TOKEN) {
-    return false;
-  }
-
-  const member = await getGuildMember(userId);
-  return isAcademicVerifiedMember(member);
-}
-

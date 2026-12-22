@@ -1,6 +1,5 @@
 'use client';
 
-import { useCallback } from 'react';
 import { useGameContext } from '@/contexts/GameContext';
 import { useSession } from '@/hooks/useSession';
 import { Button } from '@/components/ui/button';
@@ -15,24 +14,18 @@ const RULES = [
 ];
 
 /**
- * 게임 시작 전 보드 자리에 들어가는 안내.
- * 이 자리가 화면에서 가장 큰 영역이라 규칙과 시작 버튼을 함께 둔다.
+ * 게임 시작 전 게임판 자리에 들어가는 안내
+ * 시작 전에는 화면에서 가장 큰 영역이라 규칙과 시작 버튼을 함께 배치
  */
 export function BoardIntro() {
-  const { startGame } = useGameContext();
-  const { user, isAuthenticated, isLoading, isVerified } = useSession();
-
-  const handleStart = useCallback(() => {
-    if (user?.name) {
-      startGame(user.name);
-    }
-  }, [startGame, user?.name]);
+  const { startGame, starting, startError } = useGameContext();
+  const { isAuthenticated, isLoading, isVerified } = useSession();
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-6 px-6 py-8 text-center">
+    <div className="flex w-full flex-col items-center gap-6 px-6 py-8 text-center short:gap-4 short:py-5">
       <div className="space-y-4">
         <div className="flex items-end justify-center gap-1.5" aria-hidden="true">
-          {[3, 5, 2].map((n, i) => (
+          {[3, 5, 2].map((n) => (
             <img
               key={n}
               src={`/wilson/number_${n}.png`}
@@ -81,9 +74,16 @@ export function BoardIntro() {
         ) : !isVerified ? (
           <p className="text-sm text-muted-foreground">학적 인증을 마치면 게임을 시작할 수 있습니다</p>
         ) : (
-          <Button onClick={handleStart} size="lg" className="w-full min-h-[48px] text-base font-semibold">
-            게임 시작
-          </Button>
+          <div className="space-y-2">
+            <Button onClick={startGame} disabled={starting} size="lg" className="w-full min-h-[48px]">
+              게임 시작
+            </Button>
+            {startError && (
+              <p role="alert" className="text-sm text-destructive">
+                {startError}
+              </p>
+            )}
+          </div>
         )}
       </div>
     </div>

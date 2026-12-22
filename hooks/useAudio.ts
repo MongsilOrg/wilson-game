@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { logger } from '@/lib/logger';
-import { useIsClient } from '@/hooks/useIsClient';
 
 const VOLUME_STORAGE_KEY = 'wilson-game-volume';
 const VOLUME_CHANGE_EVENT = 'wilson-game-volume-change';
@@ -45,10 +44,9 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-export function useAudio(src: string, loop: boolean = true, autoPlay: boolean = false) {
+export function useAudio(src: string) {
   const [isPlaying, setIsPlaying] = useState(false);
   const volume = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const mounted = useIsClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // volume을 의존성에 넣으면 볼륨을 움직일 때마다 오디오가 새로 생성되어 재생이 끊긴다.
@@ -62,30 +60,12 @@ export function useAudio(src: string, loop: boolean = true, autoPlay: boolean = 
   }, [volume]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-
     const audio = new Audio(src);
-    audio.loop = loop;
+    audio.loop = true;
     audio.volume = volumeRef.current;
     audioRef.current = audio;
 
-    const handleEnded = () => {
-      setIsPlaying(false);
-    };
-
-    audio.addEventListener('ended', handleEnded);
-
-    // autoPlay가 true이면 자동 재생
-    if (autoPlay) {
-      audio.play().then(() => {
-        setIsPlaying(true);
-      }).catch((error) => {
-        logger.error('Auto play failed:', error);
-      });
-    }
-
     return () => {
-      audio.removeEventListener('ended', handleEnded);
       audio.pause();
       audio.src = '';
       if (audioRef.current === audio) {
@@ -93,7 +73,7 @@ export function useAudio(src: string, loop: boolean = true, autoPlay: boolean = 
       }
       setIsPlaying(false);
     };
-  }, [src, loop, autoPlay]);
+  }, [src]);
 
   const play = useCallback(() => {
     if (audioRef.current) {
@@ -133,7 +113,6 @@ export function useAudio(src: string, loop: boolean = true, autoPlay: boolean = 
   return {
     isPlaying,
     volume,
-    mounted,
     setVolume: handleVolumeChange,
     play,
     pause,

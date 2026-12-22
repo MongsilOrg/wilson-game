@@ -55,11 +55,11 @@ export function validateEnv(): EnvConfig {
   };
 }
 
-/**
- * 환경 변수 안전하게 가져오기 (검증 없이)
- * 개발 환경에서만 사용 권장
- */
-export function getEnv(key: keyof EnvConfig): string | undefined {
-  return process.env[key];
-}
+const ADMIN_DISCORD_IDS = (process.env.ADMIN_DISCORD_IDS || '602522819594551306')
+  .split(',')
+  .map((id) => id.trim())
+  .filter(Boolean);
 
+export function isAdmin(discordId: string | undefined): boolean {
+  return discordId !== undefined && ADMIN_DISCORD_IDS.includes(discordId);
+}

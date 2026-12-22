@@ -1,6 +1,6 @@
 import { GameRecord } from '@/types/game';
-import { DiscordUser, DiscordGuildMember } from '@/types/auth';
-import { getGuildMember, getDisplayName, getMemberAvatarUrl } from '@/lib/discord-api';
+import { DiscordGuildMember } from '@/types/auth';
+import { getGuildMember, getMemberProfile } from '@/lib/discord-api';
 import { logger } from '@/lib/logger';
 
 const MEMBER_TTL_MS = 5 * 60 * 1000;
@@ -9,6 +9,8 @@ const MEMBER_TTL_MS = 5 * 60 * 1000;
 const FAILURE_TTL_MS = 60 * 1000;
 // 길드 멤버 조회는 버킷이 좁아(초당 5회 수준) 10명을 동시에 요청하면 절반이 429를 받는다.
 const FETCH_CONCURRENCY = 3;
+// Discord 응답이 이보다 늦으면 기록에 저장된 이름과 아바타로 표시
+const FETCH_WAIT_MS = 3 * 1000;
 
 type CachedMember = { value: DiscordGuildMember | null; expiresAt: number };
 
@@ -38,27 +40,28 @@ async function getCachedMember(discordId: string): Promise<DiscordGuildMember | 
   }
 }
 
-/** 중복을 제거한 ID 목록을 제한된 동시성으로 조회한다. */
+/** ID 목록을 제한된 동시성으로 조회. 제한 시간 안에 끝난 것만 결과에 포함 */
 async function fetchMembers(discordIds: string[]): Promise<Map<string, DiscordGuildMember | null>> {
   const members = new Map<string, DiscordGuildMember | null>();
-  let cursor = 0;
+  const queue = [...discordIds];
 
-  const workers = Array.from(
-    { length: Math.min(FETCH_CONCURRENCY, discordIds.length) },
-    async () => {
-      while (cursor < discordIds.length) {
-        const id = discordIds[cursor++];
-        members.set(id, await getCachedMember(id));
-      }
+  const worker = async () => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      members.set(id, await getCachedMember(id));
     }
-  );
+  };
 
-  await Promise.all(workers);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, FETCH_WAIT_MS);
+  });
+  await Promise.race([Promise.all(Array.from({ length: FETCH_CONCURRENCY }, worker)), timeout]);
+  clearTimeout(timer);
   return members;
 }
 
 /**
- * 표시할 기록에만 최신 닉네임과 아바타를 채운다.
+ * 표시할 기록에만 최신 닉네임과 아바타를 채우고 게임 ID는 제외
  */
 export async function getRankingView(records: GameRecord[]): Promise<GameRecord[]> {
   const discordIds = [
@@ -66,28 +69,8 @@ export async function getRankingView(records: GameRecord[]): Promise<GameRecord[
   ];
   const members = await fetchMembers(discordIds);
 
-  return records.map((record) => {
-    if (!record.discordId) {
-      return record;
-    }
-
-    const member = members.get(record.discordId);
-    if (!member) {
-      return record;
-    }
-
-    const discordUser: DiscordUser = member.user ?? {
-      id: record.discordId,
-      username: record.nickname,
-      discriminator: '0',
-      avatar: null,
-      global_name: null,
-    };
-
-    return {
-      ...record,
-      nickname: getDisplayName(member, discordUser),
-      avatarUrl: getMemberAvatarUrl(member, discordUser) || record.avatarUrl,
-    };
+  return records.map(({ gameId: _gameId, ...record }) => {
+    const member = record.discordId ? members.get(record.discordId) : null;
+    return member ? { ...record, ...getMemberProfile(member, record) } : record;
   });
 }
