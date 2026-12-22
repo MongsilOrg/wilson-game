@@ -2,7 +2,6 @@
 
 import React, { createContext, useContext, useCallback, useSyncExternalStore, ReactNode } from 'react';
 import { logger } from '@/lib/logger';
-import { useIsClient } from '@/hooks/useIsClient';
 
 type Theme = 'light' | 'dark';
 
@@ -11,9 +10,7 @@ const THEME_CHANGE_EVENT = 'wilson-game-theme-change';
 
 interface ThemeContextType {
   theme: Theme;
-  mounted: boolean;
   toggleTheme: () => void;
-  setTheme: (theme: Theme) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -80,23 +77,19 @@ function subscribe(onChange: () => void): () => void {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const mounted = useIsClient();
 
-  const setTheme = useCallback((newTheme: Theme) => {
-    applyTheme(newTheme);
+  const toggleTheme = useCallback(() => {
+    const next = getSnapshot() === 'light' ? 'dark' : 'light';
+    applyTheme(next);
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, newTheme);
+      localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch (error) {
       logger.error('Failed to save theme:', error);
     }
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setTheme(getSnapshot() === 'light' ? 'dark' : 'light');
-  }, [setTheme]);
-
   return (
-    <ThemeContext.Provider value={{ theme, mounted, toggleTheme, setTheme }}>
+    <ThemeContext.Provider value={{ theme, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );

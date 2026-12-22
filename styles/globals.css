@@ -28,6 +28,14 @@
     --info: 212 70% 46%;
     --info-foreground: 0 0% 100%;
     --radius: 0.875rem;
+    /* 게임판이 화면 높이를 넘지 않는 폭. 뺀 값은 점수 칸과 여백의 높이 */
+    --board-width: min(960px, calc((100dvh - 13.5rem) * 1.7));
+  }
+
+  @media (max-height: 500px) and (orientation: landscape) {
+    :root {
+      --board-width: calc((100dvh - 3rem) * 1.7);
+    }
   }
 
   .dark {
@@ -78,53 +86,6 @@
   .touch-manipulation {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-  }
-
-  .glass-card {
-    @apply bg-white border border-border/60 shadow-sm;
-  }
-
-  .dark .glass-card {
-    @apply bg-card border border-border/60 shadow-sm;
-  }
-
-  .section-title {
-    @apply text-lg sm:text-xl font-semibold text-foreground tracking-tight;
-  }
-
-  .muted-subtext {
-    @apply text-sm text-muted-foreground leading-relaxed;
-  }
-
-  .animate-shimmer {
-    animation: shimmer 2s infinite linear;
-    background: linear-gradient(
-      90deg,
-      hsl(var(--muted)) 0%,
-      hsl(var(--muted)) 40%,
-      hsl(var(--muted) / 0.5) 50%,
-      hsl(var(--muted)) 60%,
-      hsl(var(--muted)) 100%
-    );
-    background-size: 200% 100%;
-  }
-
-  @keyframes shimmer {
-    0% {
-      background-position: -200% 0;
-    }
-    100% {
-      background-position: 200% 0;
-    }
-  }
-
-  @keyframes dialog-fade-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
   }
 
   @keyframes dialog-scale-up {

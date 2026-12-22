@@ -13,8 +13,11 @@ interface DialogProps {
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+const TitleIdContext = React.createContext<string | undefined>(undefined)
+
 const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
   const panelRef = React.useRef<HTMLDivElement>(null)
+  const titleId = React.useId()
 
   React.useEffect(() => {
     if (!open) return
@@ -61,18 +64,22 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain">
       <div
         className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-dialog-backdrop"
         onClick={() => onOpenChange?.(false)}
       />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        className="relative z-50 w-full max-w-lg animate-dialog-content"
-      >
-        {children}
+      {/* 창이 화면보다 높을 때 스크롤하고, 빈 곳을 누르면 뒤의 배경이 눌리도록 구성 */}
+      <div className="pointer-events-none flex min-h-full items-center justify-center p-4">
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          className="pointer-events-auto relative z-50 w-full max-w-lg animate-dialog-content"
+        >
+          <TitleIdContext.Provider value={titleId}>{children}</TitleIdContext.Provider>
+        </div>
       </div>
     </div>
   )
@@ -115,6 +122,7 @@ const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <h2
     ref={ref}
+    id={React.useContext(TitleIdContext)}
     className={cn(
       "text-lg font-semibold leading-none tracking-tight",
       className

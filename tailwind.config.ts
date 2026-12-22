@@ -3,10 +3,8 @@ import type { Config } from "tailwindcss"
 const config = {
   darkMode: ["class"],
   content: [
-    "./pages/**/*.{ts,tsx}",
     "./components/**/*.{ts,tsx}",
     "./app/**/*.{ts,tsx}",
-    "./src/**/*.{ts,tsx}",
   ],
   prefix: "",
   theme: {
@@ -71,42 +69,22 @@ const config = {
       },
       boxShadow: {
         "soft-card": "0 10px 40px rgba(15, 23, 42, 0.08)",
-        "glow-primary": "0 10px 30px rgba(124, 58, 237, 0.25)",
+      },
+      screens: {
+        // 가로로 돌린 휴대폰처럼 낮은 화면
+        short: { raw: "(max-height: 500px) and (orientation: landscape)" },
+      },
+      maxWidth: {
+        board: "var(--board-width)",
       },
       keyframes: {
-        "accordion-down": {
-          from: { height: "0" },
-          to: { height: "var(--radix-accordion-content-height)" },
-        },
-        "accordion-up": {
-          from: { height: "var(--radix-accordion-content-height)" },
-          to: { height: "0" },
-        },
-        shake: {
-          "0%, 100%": { transform: "translateX(0)" },
-          "25%": { transform: "translateX(-8px)" },
-          "75%": { transform: "translateX(8px)" },
-        },
         "fade-in": {
           "0%": { opacity: "0", transform: "translateY(12px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },
         },
-        "pulse-soft": {
-          "0%, 100%": { opacity: "1", transform: "translateY(0)" },
-          "50%": { opacity: "0.7", transform: "translateY(-2px)" },
-        },
-        shimmer: {
-          "0%": { backgroundPosition: "200% 0" },
-          "100%": { backgroundPosition: "-200% 0" },
-        },
       },
       animation: {
-        "accordion-down": "accordion-down 0.2s ease-out",
-        "accordion-up": "accordion-up 0.2s ease-out",
-        shake: "shake 0.45s",
         "fade-in": "fade-in 0.45s ease-out",
-        "pulse-soft": "pulse-soft 1.8s ease-in-out infinite",
-        shimmer: "shimmer 1.6s linear infinite",
       },
     },
   },

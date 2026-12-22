@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import "@/styles/globals.css";
 import { GameProvider } from "@/contexts/GameContext";
-import { ThemeProvider } from "@/components/ThemeProvider";
+import { ThemeProvider } from "@/contexts/ThemeContext";
 import { SessionProvider } from "@/components/SessionProvider";
 
 export const metadata: Metadata = {
@@ -43,19 +43,12 @@ export default function RootLayout({
                   const initialVolume = storedVolume !== null ? parseFloat(storedVolume) : 0.1;
                   const safeVolume = isNaN(initialVolume) || initialVolume < 0 || initialVolume > 1 ? 0.1 : initialVolume;
                   document.documentElement.setAttribute('data-volume', safeVolume.toString());
-                  
-                  // 닉네임 설정
-                  const storedNickname = localStorage.getItem('playerNickname');
-                  if (storedNickname) {
-                    document.documentElement.setAttribute('data-nickname', storedNickname);
-                  }
                 } catch (e) {}
               })();
             `,
           }}
         />
       </head>
-      {/* inter.className을 삭제하고 기존 Tailwind 클래스만 남겨둡니다 */}
       <body className="min-h-screen text-foreground antialiased">
         <SessionProvider>
           <ThemeProvider>
