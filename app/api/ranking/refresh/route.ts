@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { dedupeAndSort, getRecords, mutateRecords, RecordStoreError } from '@/lib/api-utils';
 import { requireAdmin } from '@/lib/admin';
 import { logger } from '@/lib/logger';
-import { getGuildMember, getMemberProfile } from '@/lib/discord-api';
-import { getRankingView } from '@/lib/ranking-view';
+import { getMemberProfile } from '@/lib/discord-api';
+import { fetchMember, getRankingView } from '@/lib/ranking-view';
 
 /** 저장된 닉네임과 아바타를 Discord의 현재 값으로 교체 */
 export async function POST() {
@@ -12,13 +12,13 @@ export async function POST() {
     if (denied) return denied;
 
     // 저장 충돌로 재시도할 때 Discord를 다시 조회하지 않도록 mutateRecords 바깥에서 조회
-    const members = new Map<string, Awaited<ReturnType<typeof getGuildMember>>>();
+    const members = new Map<string, Awaited<ReturnType<typeof fetchMember>>>();
     let failed = 0;
 
     for (const { discordId } of await getRecords()) {
       if (!discordId || members.has(discordId)) continue;
       try {
-        members.set(discordId, await getGuildMember(discordId));
+        members.set(discordId, await fetchMember(discordId));
       } catch (error) {
         failed += 1;
         logger.error(`기록 업데이트 실패 (discordId: ${discordId}):`, error);

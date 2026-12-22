@@ -31,6 +31,8 @@ export function useGame() {
   const startingRef = useRef(false);
 
   const [gameState, setGameState] = useState<GameState>('waiting');
+  // 플레이 중에 다시 시작하면 gameState가 바뀌지 않아 새 게임을 구분하는 값
+  const [round, setRound] = useState(0);
   const [score, setScore] = useState(0);
   const [timeLeft, setTimeLeft] = useState(GAME_SECONDS);
   const [starting, setStarting] = useState(false);
@@ -100,6 +102,7 @@ export function useGame() {
       setTimeLeft(GAME_SECONDS);
       setSaveState({ status: 'none' });
       setGameState('playing');
+      setRound((prev) => prev + 1);
     } catch (error) {
       logger.error('게임 시작 실패:', error);
       setStartError('서버에 연결하지 못했습니다.');
@@ -170,11 +173,12 @@ export function useGame() {
   // 브라우저가 캔버스 내용을 지웠을 때를 대비해 남은 시간이 바뀔 때도 다시 그림
   useEffect(() => {
     draw();
-  }, [draw, theme, gameState, timeLeft, score]);
+  }, [draw, theme, gameState, round, timeLeft, score]);
 
   return {
     canvasRef: setCanvas,
     gameState,
+    round,
     score,
     timeLeft,
     starting,

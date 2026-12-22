@@ -19,6 +19,13 @@ type CachedMember = { value: DiscordGuildMember | null; expiresAt: number };
 // 그러면 같은 토큰을 쓰는 로그인 요청까지 429를 받는다.
 const memberCache = new Map<string, CachedMember>();
 
+/** Discord에서 새로 받아 순위 화면의 캐시도 함께 교체 */
+export async function fetchMember(discordId: string): Promise<DiscordGuildMember | null> {
+  const value = await getGuildMember(discordId);
+  memberCache.set(discordId, { value, expiresAt: Date.now() + MEMBER_TTL_MS });
+  return value;
+}
+
 async function getCachedMember(discordId: string): Promise<DiscordGuildMember | null> {
   const cached = memberCache.get(discordId);
   if (cached && cached.expiresAt > Date.now()) {
@@ -26,9 +33,7 @@ async function getCachedMember(discordId: string): Promise<DiscordGuildMember | 
   }
 
   try {
-    const value = await getGuildMember(discordId);
-    memberCache.set(discordId, { value, expiresAt: Date.now() + MEMBER_TTL_MS });
-    return value;
+    return await fetchMember(discordId);
   } catch (error) {
     logger.error(`멤버 정보 조회 실패 (discordId: ${discordId}):`, error);
     // 만료된 값이라도 다시 캐시에 넣는다. 표시 정보라 잠깐 낡아도 무방하다.

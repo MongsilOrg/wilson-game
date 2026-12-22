@@ -6,7 +6,7 @@ import { GameHeader } from '@/components/game/GameHeader';
 import { GameCanvas } from '@/components/game/GameCanvas';
 
 export function GameSection() {
-  const { gameState } = useGameContext();
+  const { gameState, round } = useGameContext();
   const sectionRef = useRef<HTMLDivElement>(null);
 
   // 게임판 아래쪽이 화면 밖이면 시작하자마자 스크롤해야 하므로 미리 이동
@@ -15,7 +15,7 @@ export function GameSection() {
     if (gameState !== 'playing' || !section) return;
     const { top, bottom } = section.getBoundingClientRect();
     if (top < 0 || bottom > window.innerHeight) section.scrollIntoView({ block: 'start' });
-  }, [gameState]);
+  }, [gameState, round]);
 
   return (
     <div
