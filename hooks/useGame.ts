@@ -130,7 +130,7 @@ export function useGame() {
 
     const interval = setInterval(tick, 200);
     return () => clearInterval(interval);
-  }, [gameState, saveGame]);
+  }, [gameState, round, saveGame]);
 
   useEffect(() => loadImages(draw), [draw]);
 
